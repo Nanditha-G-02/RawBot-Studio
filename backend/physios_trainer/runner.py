@@ -409,6 +409,9 @@ class Runs:
 
     def _finish_convert(self, rid, st):
         root = Path(st['argv'][st['argv'].index('--root') + 1])
+        repo = st['argv'][st['argv'].index('--repo-id') + 1]
+        if (root / repo / 'meta' / 'info.json').exists():
+            root = root / repo      # LeRobot 0.4: --root holds <owner>/<name>
         old = root.parent / (root.name + '_old')
         if old.is_dir() and (root / 'meta' / 'info.json').exists():
             shutil.rmtree(old, ignore_errors=True)  # our own pre-conversion copy

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Training: the v2.1 -> v3.0 dataset converter of LeRobot 0.4 is found and used.** The app looked
+  only for `lerobot.scripts.convert_dataset_v21_to_v30` and reported "its converter was not found"
+  for LeRobot 0.4.x, which keeps it in `lerobot.datasets.v30`. That converter also reads the dataset
+  from `<root>/<repo-id>` (converting in place), so the app now passes the parent folder as
+  `--root`; before, it would have tried to download the dataset from Hugging Face.
 * **Objects with a body, and an object library.** A plan object now has a shape (cube, cylinder,
   ball), a height, a mass, a friction and a water fill. Planning -> Items has "Add from library..."
   (cube, cylinder, ball, water bottle, glass of water) and a row of body fields under each object.

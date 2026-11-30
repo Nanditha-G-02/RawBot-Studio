@@ -51,8 +51,19 @@ for mod in ("lerobot.datasets.dataset_metadata", "lerobot.datasets.lerobot_datas
     except Exception:
         continue
 out["codebase_version"] = cv
-out["has_converter"] = bool(out["packages"]["lerobot"]) and importlib.util.find_spec(
-    "lerobot.scripts.convert_dataset_v21_to_v30") is not None
+conv = None
+if out["packages"]["lerobot"]:
+    # LeRobot 0.4 keeps the converter in lerobot.datasets.v30, older builds in lerobot.scripts
+    for mod in ("lerobot.datasets.v30.convert_dataset_v21_to_v30",
+                "lerobot.scripts.convert_dataset_v21_to_v30"):
+        try:
+            if importlib.util.find_spec(mod) is not None:
+                conv = mod
+                break
+        except Exception:
+            continue
+out["converter_module"] = conv
+out["has_converter"] = conv is not None
 print("PAM_PROBE" + json.dumps(out))
 '''
 

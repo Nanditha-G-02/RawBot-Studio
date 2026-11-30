@@ -98,6 +98,38 @@ def test_plan_converts_a_copy_and_excludes_rejected(tmp_path):
     assert all('@' not in a for a in train)
 
 
+def test_the_converter_of_lerobot_0_4_is_found_and_given_its_parent_folder_as_root(tmp_path):
+    probe = dict(PROBE, converter_module='lerobot.datasets.v30.convert_dataset_v21_to_v30')
+    d = ds(tmp_path)
+    plan = planner.build(cfg(), dataset=d, probe=probe, flags=flags(), data_dir=tmp_path / 'tr',
+                         default_output_root=tmp_path / 'out')
+    assert plan['ok'], plan['errors']
+    conv = next(s for s in plan['stages'] if s['kind'] == 'convert')['argv']
+    snap = Path(plan['stages'][0]['argv'][2])
+    assert conv[2] == 'lerobot.datasets.v30.convert_dataset_v21_to_v30'
+    # 0.4 reads the dataset from <root>/<repo-id> and converts it in place
+    assert conv[conv.index('--root') + 1] == str(snap.parent.parent)
+    assert conv[conv.index('--repo-id') + 1] == '%s/%s' % (snap.parent.name, snap.name)
+    assert Path(conv[conv.index('--root') + 1], conv[conv.index('--repo-id') + 1]) == snap
+    assert not planner.build(cfg(), dataset=d, probe=dict(PROBE, has_converter=False),
+                             flags=flags(), data_dir=tmp_path / 'tr',
+                             default_output_root=tmp_path / 'out')['ok']
+
+
+def test_after_a_0_4_conversion_our_pre_conversion_copy_is_removed(tmp_path):
+    from physios_trainer.runner import Runs
+    snap = tmp_path / 'datasets' / 'owner' / 'name_v30'
+    (snap / 'meta').mkdir(parents=True)
+    (snap / 'meta' / 'info.json').write_text('{}')
+    old = snap.parent / 'name_v30_old'
+    old.mkdir()
+    st = {'argv': ['py', '-m', 'm', '--repo-id', 'owner/name_v30', '--root',
+                   str(tmp_path / 'datasets'), '--push-to-hub', 'false']}
+    r = Runs.__new__(Runs)
+    r._finish_convert('r1', st)
+    assert not old.exists() and (snap / '.pam_snapshot.json').exists()
+
+
 def test_plan_validation_errors(tmp_path):
     d = ds(tmp_path)
     (tmp_path / 'out' / 'job').mkdir(parents=True)

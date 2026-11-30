@@ -129,12 +129,20 @@ def build(cfg, *, dataset, probe, flags, data_dir, default_output_root, existing
                 stages.append({'kind': 'copy', 'desc': 'Copy %s (the recorded dataset is not '
                                'modified)' % dataset['id'],
                                'argv': ['pam-copy', dataset['path'], str(snapshot)]})
+                conv = probe.get('converter_module') or 'lerobot.scripts.convert_dataset_v21_to_v30'
+                if '.datasets.v30.' in conv:
+                    # LeRobot 0.4: --root is the folder that holds <owner>/<name> (the dataset is
+                    # <root>/<repo-id>, converted in place; the original copy stays as <name>_old)
+                    c_repo = '%s/%s' % (snapshot.parent.name, snapshot.name)
+                    c_root = str(snapshot.parent.parent)
+                else:
+                    c_repo = '%s/%s' % (dataset['owner'], snapshot.name)
+                    c_root = str(snapshot)
                 stages.append({'kind': 'convert', 'desc': 'Convert the copy from LeRobot %s to %s '
                                'with LeRobot\'s converter' % (dataset['codebase_version'],
                                                               probe['codebase_version']),
-                               'argv': [py, '-m', 'lerobot.scripts.convert_dataset_v21_to_v30',
-                                        '--repo-id', '%s/%s' % (dataset['owner'], snapshot.name),
-                                        '--root', str(snapshot), '--push-to-hub', 'false']})
+                               'argv': [py, '-m', conv, '--repo-id', c_repo, '--root', c_root,
+                                        '--push-to-hub', 'false']})
             train_root = str(snapshot)
             repo_id = '%s/%s' % (dataset['owner'], snapshot.name)
         else:
