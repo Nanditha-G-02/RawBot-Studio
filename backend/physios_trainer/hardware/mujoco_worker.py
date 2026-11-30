@@ -232,15 +232,24 @@ class World:
         else:
             g = b.add_geom()
             shape = it.get('shape')              # a cube unless the item says otherwise
+            h = float(it.get('height') or s)     # a cylinder's height; a cube / sphere is s
             if shape == 'cylinder':
-                g.type, g.size = mj.mjtGeom.mjGEOM_CYLINDER, [s / 2, s / 2, 0]
+                g.type, g.size = mj.mjtGeom.mjGEOM_CYLINDER, [s / 2, h / 2, 0]
+                vol = math.pi * (s / 2) ** 2 * h
             elif shape == 'sphere':
                 g.type, g.size = mj.mjtGeom.mjGEOM_SPHERE, [s / 2, 0, 0]
+                h, vol = s, 4.0 / 3.0 * math.pi * (s / 2) ** 3
             else:
                 g.type, g.size = mj.mjtGeom.mjGEOM_BOX, [s / 2] * 3
-            g.pos = [0, 0, s / 2]
-            g.mass = 0.05 * (s / 0.03) ** 3
-            g.friction = [1.0, 0.01, 0.0002]
+                h, vol = s, s ** 3
+            g.pos = [0, 0, h / 2]
+            mass = float(it['mass']) if it.get('mass') else 0.05 * (s / 0.03) ** 3
+            # rigid water stand-in: the fill adds the weight of that much water (the container
+            # holds about 85 % of its volume), it is not simulated as a liquid
+            mass += float(it.get('fill') or 0.0) * 0.85 * vol * 1000.0
+            g.mass = mass
+            mu = float(it.get('friction') or 1.0)
+            g.friction = [mu, 0.01, 0.0002]
             g.condim = 4
         self.item_bodies.append((str(it['id']), 'item_' + str(it['id'])))
 

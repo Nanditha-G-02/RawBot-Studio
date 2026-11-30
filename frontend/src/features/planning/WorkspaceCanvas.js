@@ -169,6 +169,8 @@ export default function WorkspaceCanvas({
               strokeDasharray="3 2"
             />
           </>
+        ) : item.shape === 'cylinder' || item.shape === 'sphere' ? (
+          <circle r={size / 2} fill={color} stroke={INK} strokeWidth="1.4" />
         ) : (
           <rect x={-size / 2} y={-size / 2} width={size} height={size} fill={color} stroke={INK} strokeWidth="1.4" />
         )}

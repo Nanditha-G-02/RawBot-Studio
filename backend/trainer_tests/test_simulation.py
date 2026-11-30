@@ -188,3 +188,21 @@ def test_mujoco_follows_every_joint_and_holds_the_objects(tmp_path):
         assert b.view()['live'] and b.view()['version']
     finally:
         b.stop()
+
+
+def test_an_object_carries_its_shape_mass_friction_and_water_to_the_physics():
+    s = SimRobot('ws://x', sampler=lambda t: (None, [], []), bridge_factory=lambda u: Pub(),
+                 thread=False)
+    s.ensure('demo', True, {'follower': '/f'}, names=['a', 'b'])
+    glass = {'id': 'glass', 'role': 'object', 'x': 0.2, 'y': 0.0, 'size': 0.065, 'shape': 'cylinder',
+             'height': 0.1, 'mass': 0.15, 'friction': 1.2, 'fill': 0.8}
+    s.command({'command': 'scene', 'items': [glass, {'id': 'c', 'role': 'object', 'x': 0.3,
+                                                      'y': 0, 'shape': 'cube'}]})
+    items = s._phys_items()
+    g = next(i for i in items if i['id'] == 'glass')
+    assert (g['shape'], g['height'], g['mass'], g['friction'], g['fill']) == (
+        'cylinder', 0.1, 0.15, 1.2, 0.8)
+    assert next(i for i in items if i['id'] == 'c')['shape'] == 'box'      # cube is a box
+    for bad in ({'shape': 'cone'}, {'mass': 50}, {'fill': 2}, {'friction': 0}, {'height': 'x'}):
+        with pytest.raises(ValueError):
+            s.command({'command': 'scene', 'items': [dict(glass, **bad)]})

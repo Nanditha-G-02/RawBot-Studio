@@ -20,7 +20,7 @@ import uuid
 
 import time
 
-from physios_trainer.robots import archive, gripper, readiness as rd, urdf, xacro
+from physios_trainer.robots import archive, gripper, gripper_model, readiness as rd, urdf, xacro
 from physios_trainer.util import atomic_write_json, now_iso, read_json, slug
 
 ROBOT_TYPES = ('arm', 'mobile_manipulator', 'gripper', 'humanoid', 'other')
@@ -262,7 +262,7 @@ class RobotStore:
                 return p
             if p.get('sim_gripper'):
                 try:
-                    text = gripper.attach(text, p['sim_gripper'])[0]
+                    text = self._attach_gripper(rid, text, p['sim_gripper'], files)[0]
                 except gripper.GripperError as e:
                     p.pop('sim_gripper', None)
                     self._event(p, 'sim_gripper', 'Simulated gripper removed: %s' % e)
@@ -332,6 +332,79 @@ class RobotStore:
             self._save(p)
             return p
 
+    # ---- an uploaded gripper model ------------------------------------------------------------
+    def _gripper_dir(self, rid):
+        return self._dir(rid) / 'gripper_model'
+
+    def _gripper_model(self, rid):
+        """(text of the uploaded gripper URDF, its files, its folder) or (None, [], '')."""
+        d = self._gripper_dir(rid)
+        files = archive.list_files(d) if d.exists() else []
+        urdfs = sorted([f for f in files if f.lower().endswith('.urdf')],
+                       key=lambda f: (f.count('/'), len(f)))
+        if not urdfs:
+            return None, files, ''
+        return (d / urdfs[0]).read_text(encoding='utf-8', errors='replace'), files, \
+            os.path.dirname(urdfs[0])
+
+    def _attach_gripper(self, rid, text, raw, files=None):
+        """gripper.attach for the built-in gripper or the uploaded model (its meshes are copied
+        next to the robot's own so the viewer and MuJoCo find them)."""
+        if not (raw or {}).get('model'):
+            return gripper.attach(text, raw)
+        model, mfiles, mdir = self._gripper_model(rid)
+        fdir = self._files_dir(rid)
+
+        def copy_mesh(fn):
+            path = urdf.resolve_mesh(fn, mfiles, mdir)
+            if not path:
+                raise gripper.GripperError('The gripper model needs the mesh "%s" (upload a ZIP '
+                                           'with the URDF and its meshes).' % fn)
+            rel = '%s/%s' % (gripper_model.MESH_DIR, path)
+            archive.write_file(fdir, rel, (self._gripper_dir(rid) / path).read_bytes())
+            return 'package://' + rel
+        return gripper.attach(text, raw, model=model, copy_mesh=copy_mesh)
+
+    def upload_gripper_model(self, rid, data, kind='zip', path=''):
+        """Stage a gripper URDF (a .urdf file, or a ZIP with it and its meshes) and say what it
+        contains. It is merged into the robot when the gripper is added (set_sim_gripper)."""
+        with self.lock:
+            self._load(rid)
+            d = self._gripper_dir(rid)
+            if d.exists():
+                shutil.rmtree(d)
+            d.mkdir(parents=True)
+            try:
+                if kind == 'zip':
+                    fd, tmp = tempfile.mkstemp(suffix='.zip', dir=str(self._dir(rid)))
+                    try:
+                        with os.fdopen(fd, 'wb') as f:
+                            f.write(data)
+                        archive.extract_zip(tmp, d)
+                    finally:
+                        if os.path.exists(tmp):
+                            os.unlink(tmp)
+                else:
+                    archive.write_file(d, path or 'gripper.urdf', data)
+            except archive.UploadError as e:
+                shutil.rmtree(d, ignore_errors=True)
+                raise RobotError(str(e), 400)
+            return self.gripper_model_info(rid)
+
+    def gripper_model_info(self, rid):
+        with self.lock:
+            self._load(rid)
+            text, files, mdir = self._gripper_model(rid)
+            if text is None:
+                raise RobotError('No gripper model uploaded: add a .urdf (or a ZIP with a .urdf '
+                                 'and its meshes). Xacro is not accepted here: expand it first.', 404)
+            try:
+                info = gripper_model.inspect(text, files, mdir)
+            except gripper.GripperError as e:
+                raise RobotError(str(e), 400)
+            info['files'] = files
+            return info
+
     def set_sim_gripper(self, rid, body):
         """Add a simulated parallel gripper to the model (``body['enabled']`` true, with
         optional size options) or take it away. The URDF is resolved again and the gripper
@@ -345,13 +418,14 @@ class RobotStore:
                 if not p.get('sim_gripper'):
                     return self.get(rid)
                 p.pop('sim_gripper')
+                shutil.rmtree(self._files_dir(rid) / gripper_model.MESH_DIR, ignore_errors=True)
             else:
                 if p.get('sim_gripper'):
                     raise RobotError('This robot already has a simulated gripper.', 409)
                 text = (self._dir(rid) / 'resolved.urdf').read_text(encoding='utf-8')
                 try:
-                    opts = gripper.attach(text, {k: v for k, v in body.items()
-                                                 if k != 'enabled'})[1]
+                    opts = self._attach_gripper(rid, text, {k: v for k, v in body.items()
+                                                            if k != 'enabled'})[1]
                 except gripper.GripperError as e:
                     raise RobotError(str(e), 400)
                 p['sim_gripper'] = opts

@@ -71,6 +71,8 @@ function disposeTree(o) {
   });
 }
 
+const itemKey = (it) => `${it.id}:${it.role}:${it.size || 0.03}:${it.color || ''}:${it.shape || ''}:${it.height || ''}`;
+
 // one scene object: a cube for an object, an open tray for a target (same shapes as the
 // MuJoCo world, hardware/mujoco_worker.py), origin at its base centre
 function itemMesh(it) {
@@ -89,12 +91,22 @@ function itemMesh(it) {
       w.position.set((a * (s - wall)) / 2, (b * (s - wall)) / 2, h / 2);
       g.add(w);
     });
+  } else if (it.shape === 'cylinder') {
+    const h = it.height || s;
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(s / 2, s / 2, h, 32), mat);
+    cyl.rotation.x = Math.PI / 2; // Z-up world: the cylinder's axis along z
+    cyl.position.z = h / 2;
+    g.add(cyl);
+  } else if (it.shape === 'sphere') {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(s / 2, 32, 16), mat);
+    ball.position.z = s / 2;
+    g.add(ball);
   } else {
     const cube = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat);
     cube.position.z = s / 2;
     g.add(cube);
   }
-  g.userData.key = `${it.id}:${it.role}:${s}:${it.color || ''}`;
+  g.userData.key = itemKey(it);
   return shadowed(g);
 }
 
@@ -177,7 +189,7 @@ export function createWorld() {
   const setItems = (list) => {
     const keep = new Set();
     (list || []).forEach((it) => {
-      const key = `${it.id}:${it.role}:${it.size || 0.03}:${it.color || ''}`;
+      const key = itemKey(it);
       let m = meshes.get(it.id);
       if (m && m.userData.key !== key) {
         items.remove(m);

@@ -90,6 +90,14 @@ def make_handler(svc):
 
         def _robot_binary(self, m, p, q):
             """Routes that carry raw bytes: file upload (POST) and asset download (GET)."""
+            if m == 'POST' and len(p) == 3 and p[2] == 'gripper-model':
+                n = int(self.headers.get('Content-Length') or 0)
+                if n > MAX_UPLOAD:
+                    raise ApiError('Upload too large (limit %d MB).' % (MAX_UPLOAD >> 20), 413)
+                data = self.rfile.read(n)
+                self._send(200, svc.robots.upload_gripper_model(
+                    p[1], data, q.get('kind') or 'zip', q.get('path', '')))
+                return True
             if m == 'POST' and len(p) == 3 and p[2] == 'upload':
                 n = int(self.headers.get('Content-Length') or 0)
                 if n > MAX_UPLOAD:
@@ -131,6 +139,8 @@ def make_handler(svc):
                 return r.apply_server_config(rid, restart=b.get('restart', True) is not False)
             if m == 'POST' and p[1:] == ['config']:
                 return r.save_config(rid, b.get('config'))
+            if m == 'GET' and p[1:] == ['gripper-model']:
+                return r.gripper_model_info(rid)
             if m == 'POST' and p[1:] == ['sim-gripper']:
                 return r.set_sim_gripper(rid, b)
             if m == 'POST' and p[1:] == ['verify', 'ros']:

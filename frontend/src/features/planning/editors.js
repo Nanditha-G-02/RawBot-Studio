@@ -19,6 +19,7 @@
 import React from 'react';
 import clsx from 'clsx';
 import { Field, NumberInput, Segmented, Select, TextInput, Toggle } from '../../components/ui';
+import { DEFAULT_GRIPPER_OPENING_MM, OBJECT_PRESETS, SHAPE_OPTIONS, presetFields } from './objectPresets';
 
 export const STRATEGIES = [
   {
@@ -185,9 +186,59 @@ export function StrategyPicker({ value, onChange, disabled }) {
 }
 
 // ------------------------------------------------------------------ items --
+// The body of an object in the simulation: shape, height, mass, friction and the water in it.
+function ObjectBody({ it, onPatch, disabled }) {
+  const shape = it.shape || 'cube';
+  const wide = (it.size_mm || 30) + 30 > DEFAULT_GRIPPER_OPENING_MM; // the open fingers need about 15 mm to spare each side
+  return (
+    <div className="pl-[30px] space-y-1">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 items-end">
+        <Field label="Shape">
+          <Select value={shape} onChange={(v) => onPatch({ shape: v })} options={SHAPE_OPTIONS} disabled={disabled} />
+        </Field>
+        <Field label="Height">
+          <NumberInput
+            value={shape === 'cylinder' ? it.height_mm || it.size_mm || 30 : it.size_mm || 30}
+            min={10}
+            max={400}
+            suffix="mm"
+            onChange={(v) => onPatch({ height_mm: v })}
+            disabled={disabled || shape !== 'cylinder'}
+          />
+        </Field>
+        <Field label="Mass (empty)">
+          <NumberInput value={it.mass_g || 50} min={5} max={3000} suffix="g" onChange={(v) => onPatch({ mass_g: v })} disabled={disabled} />
+        </Field>
+        <Field label="Friction">
+          <NumberInput value={it.friction || 1} min={0.2} max={2} step={0.1} onChange={(v) => onPatch({ friction: v })} disabled={disabled} />
+        </Field>
+        <Field label="Water fill (rigid)">
+          <NumberInput
+            value={Math.round((it.fill || 0) * 100)}
+            min={0}
+            max={100}
+            suffix="%"
+            onChange={(v) => onPatch({ fill: Math.max(0, Math.min(100, v)) / 100 })}
+            disabled={disabled || shape === 'sphere'}
+          />
+        </Field>
+      </div>
+      {(it.fill || 0) > 0 && (
+        <p className="text-xs text-ink-3">Water is a rigid stand-in: its weight is added to the object, the liquid is not simulated.</p>
+      )}
+      {wide && (
+        <p className="text-xs text-signal-warn">
+          Wider than the default gripper opening ({DEFAULT_GRIPPER_OPENING_MM} mm) leaves room for: set the simulated gripper opening to at least{' '}
+          {Math.ceil(((it.size_mm || 30) + 40) / 10) * 10} mm so the open fingers do not knock it over.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ItemsEditor({ items, onChange, disabled }) {
   const update = (k, patch) => onChange(items.map((it, i) => (i === k ? { ...it, ...patch } : it)));
-  const add = (role) => {
+  const add = (role, preset) => {
     const n = items.filter((i) => i.role === role).length + 1;
     const used = new Set(items.map((i) => i.id));
     let id = `${role === 'object' ? 'obj' : 'tgt'}${n}`;
@@ -200,10 +251,11 @@ export function ItemsEditor({ items, onChange, disabled }) {
       ...items,
       {
         id,
-        name: role === 'object' ? `Object ${k}` : `Target ${k}`,
+        name: role === 'object' ? (preset ? presetFields(preset).preset_name.replace(/ \(.*\)$/, '') : `Object ${k}`) : `Target ${k}`,
         role,
         size_mm: role === 'object' ? 30 : 80,
         color: COLORS[items.length % COLORS.length],
+        ...(role === 'object' && preset ? presetFields(preset) : {}),
       },
     ]);
   };
@@ -218,8 +270,8 @@ export function ItemsEditor({ items, onChange, disabled }) {
         <span />
       </div>
       {items.map((it, k) => (
+        <React.Fragment key={it.id}>
         <div
-          key={it.id}
           className="grid grid-cols-[22px_1fr] md:grid-cols-[22px_1fr_110px_90px_120px_28px] gap-2 items-center"
         >
           <span
@@ -260,11 +312,20 @@ export function ItemsEditor({ items, onChange, disabled }) {
             ✕
           </button>
         </div>
+        {it.role === 'object' && <ObjectBody it={it} onPatch={(patch) => update(k, patch)} disabled={disabled} />}
+        </React.Fragment>
       ))}
       <div className="flex gap-2 pt-1">
         <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => add('object')}>
           + Object
         </button>
+        <Select
+          value=""
+          onChange={(v) => v && add('object', v)}
+          options={[{ value: '', label: 'Add from library…' }, ...OBJECT_PRESETS.map((p) => ({ value: p.key, label: p.label }))]}
+          disabled={disabled}
+          aria-label="Add an object from the library"
+        />
         <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => add('target')}>
           + Target
         </button>

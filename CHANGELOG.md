@@ -2,11 +2,27 @@
 
 ## Unreleased
 
+* **Objects with a body, and an object library.** A plan object now has a shape (cube, cylinder,
+  ball), a height, a mass, a friction and a water fill. Planning -> Items has "Add from library..."
+  (cube, cylinder, ball, water bottle, glass of water) and a row of body fields under each object.
+  The scene sent to the simulator carries them to MuJoCo and the 3D view (cylinders and balls are
+  drawn as such). Before this the app dropped an object's shape, so only a cube was ever built in
+  MuJoCo from the app. **Water is a rigid stand-in**: its weight (85 % of the volume at the fill
+  level) is added to the object; the liquid is not simulated and a glass is a solid cylinder, not
+  hollow. An object wider than about 50 mm shows a hint to widen the simulated gripper opening
+  (a 60 mm glass is pushed over by the default 80 mm opening).
+* **Your own simulated gripper.** Robots -> Robot setup -> Model file -> Simulated gripper ->
+  "Upload your own (URDF)": a `.urdf`, or a ZIP with the URDF and its meshes, is merged into the
+  robot's URDF at its last link (or `attach_link`) with a mounting offset. Choose the joint that
+  opens it and whether it is closed at its upper or lower limit (the joint is renamed
+  `sim_gripper`, 0 = open, like the built-in one); other moving joints must be `<mimic>`s of it.
+  Links and joints are prefixed `sg_`, meshes are copied under `_sim_gripper/`. Checked in MuJoCo:
+  an uploaded two-finger model lifts a cube. Simulation only; xacro must be expanded first.
 * **Three-finger simulated gripper.** The simulated gripper can have three fingers 120 degrees
   apart (Robots -> Robot setup -> Model file -> Simulated gripper -> "Three-finger") instead of
   two parallel ones. Each finger slides radially; one joint drives all three, so an object of any
   outline is centred on the gripper axis. Tested in MuJoCo with a cube, a cylinder and a ball
-  (`shape` on a plan item, backend only for now). It is a simulation model: no matching
+  (the app now passes an object's shape on to MuJoCo, see below). It is a simulation model: no matching
   gripper exists for the Lite6 (payload 600 g). The recorded `gripper` channel is unchanged.
 
 ## 2.0.0, renamed (2026-11-13)

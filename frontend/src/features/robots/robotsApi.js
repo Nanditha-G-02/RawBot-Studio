@@ -38,6 +38,9 @@ export const registerRobot = (id) => act(id, 'register');
 export const replaceRobotFiles = (id) => act(id, 'replace');
 // a simulated parallel gripper for a model that has none (simulation only; nothing is sent to a robot)
 export const setSimGripper = (id, body) => act(id, 'sim-gripper', body);
+// your own gripper: a .urdf or a ZIP with the URDF and its meshes; answers with what it contains
+export const uploadGripperModel = (id, file) =>
+  uploadRaw(id, /\.zip$/i.test(file.name) ? 'kind=zip' : `kind=file&path=${encodeURIComponent(file.name)}`, file, 'gripper-model');
 export const connectRobot = (id, connected) => act(id, 'connect', { connected });
 export const deleteRobot = (id, confirmName) => act(id, 'delete', { confirm_name: confirmName });
 
@@ -50,10 +53,10 @@ export async function fetchResolvedUrdf(id) {
   return res.text();
 }
 
-async function uploadRaw(id, query, blob) {
+async function uploadRaw(id, query, blob, route = 'upload') {
   let res;
   try {
-    res = await fetch(`${TRAINER_BASE}/robots/${id}/upload?${query}`, {
+    res = await fetch(`${TRAINER_BASE}/robots/${id}/${route}?${query}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: blob,

@@ -161,7 +161,8 @@ class MujocoBackend:
         """sim: {urdf, mesh_map, joints, reach} of the robot; items: the scene objects (metres).
         Starts / reloads the world when the robot or the set of objects changes."""
         key = json.dumps([sim.get('urdf'), sim.get('joints'), round(sim.get('reach') or 0, 3)])
-        ids = json.dumps(sorted((str(i['id']), i.get('role'), i.get('size')) for i in items))
+        ids = json.dumps(sorted((str(i['id']), i.get('role'), i.get('size'), i.get('shape'), i.get('height'),
+                                i.get('mass'), i.get('friction'), i.get('fill')) for i in items))
         if self.proc is None or self.proc.poll() is not None:
             if self.key == key and self.error:
                 return          # it failed for this robot: do not restart it in a loop

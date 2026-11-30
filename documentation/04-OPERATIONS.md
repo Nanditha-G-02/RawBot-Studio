@@ -427,6 +427,22 @@ The gripper has two parallel fingers by default; choose **Three-finger** (option
 fingers 120 degrees apart that centre the object on the axis. The joints are `sim_gripper` plus two
 mimics; the joint row and the recorded `gripper` channel are the same.
 
+**Your own gripper.** Instead of the built-in one, upload a `.urdf` (or a ZIP with the URDF and its
+meshes) in the same card (API: `POST /robots/<id>/gripper-model?kind=zip|file` stages and inspects
+it, `GET /robots/<id>/gripper-model` reads what it contains, then `POST /robots/<id>/sim-gripper`
+with `{"enabled": true, "model": true, "actuated": "<joint>", "closed_at": "upper"|"lower",
+"xyz": [...], "rpy": [...], "attach_link": "<link>"}`). The actuated joint becomes `sim_gripper`
+(0 = open, the limit range = closed), other moving joints must mimic it, links and joints get the
+prefix `sg_` and the meshes are copied under `_sim_gripper/`. A link without collision geometry
+falls back to its visual shape; a model with a moving joint that is neither the actuated joint
+nor a mimic is refused.
+
+**Objects.** A plan object has a shape (cube, cylinder, ball), height, mass, friction and a water
+fill (Planning -> Items). They reach MuJoCo as `shape`, `height` (m), `mass` (kg), `friction`
+(sliding, default 1.0) and `fill` (0..1) of the scene item. Water is a rigid stand-in: its weight
+is added to the object, the liquid is not simulated. Keep the simulated gripper's opening about
+40 mm wider than the object so the open fingers clear it.
+
 The leader arm has no gripper, so the operator drives it: the **C** key (not while typing in a
 field) or the Open / Close button next to Engine in Planning and Record. The arm keeps following
 the leader. The opening is recorded as the follower's `gripper` state and as the `gripper`

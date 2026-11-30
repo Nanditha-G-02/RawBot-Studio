@@ -79,6 +79,8 @@ def options(raw):
 
 def travel(o):
     """How far each finger moves from open to closed (m): the value range of the joint."""
+    if o.get('model'):
+        return float(o['travel'])
     return o['opening'] / 2.0
 
 
@@ -117,7 +119,7 @@ def tip_link(urdf_text):
 
 
 def has_gripper(urdf_text):
-    return JOINT in urdf_text and 'sim_gripper_base' in urdf_text
+    return JOINT in urdf_text and ('sim_gripper_base' in urdf_text or 'sim_gripper_mount' in urdf_text)
 
 
 def _box(x, y, z):
@@ -223,10 +225,18 @@ def xml(o, attach_link):
     return '\n  '.join(out)
 
 
-def attach(urdf_text, raw):
+def attach(urdf_text, raw, model=None, copy_mesh=None):
     """URDF text with the gripper added, and the options used. The text is returned unchanged
-    (and options None) when it already has a gripper of this kind."""
-    o = options(raw)
+    (and options None) when it already has a gripper of this kind. ``model``: the text of an
+    uploaded gripper URDF (raw['model'] true), ``copy_mesh``: stores one of its meshes."""
+    from . import gripper_model
+    if raw and raw.get('model'):
+        if not model:
+            raise GripperError('Upload the gripper model first.')
+        info = gripper_model.inspect(model)
+        o = gripper_model.options(raw, info)
+    else:
+        o = options(raw)
     if has_gripper(urdf_text):
         raise GripperError('This model already has the simulated gripper.')
     link = o.get('attach_link') or tip_link(urdf_text)
@@ -245,6 +255,8 @@ def attach(urdf_text, raw):
     if link not in names:
         raise GripperError('The model has no link "%s".' % link)
     o['attach_link'] = link
+    if o.get('model'):
+        return gripper_model.merge(urdf_text, o, model, copy_mesh or (lambda fn: fn)), o
     idx = urdf_text.rfind('</robot>')
     if idx < 0:
         raise GripperError('The robot model does not look like a URDF.')
@@ -254,5 +266,6 @@ def attach(urdf_text, raw):
 def config_row(o, motor_id):
     """The joint row for the robot configuration: the opening in metres, 0 = open."""
     return {'urdf_joint': JOINT, 'ros_joint': ROS_NAME, 'motor_id': motor_id, 'direction': 1,
-            'offset': 0.0, 'units': 'm', 'enabled': True, 'soft_lower': 0.0,
+            'offset': 0.0, 'units': 'rad' if o.get('unit') == 'revolute' else 'm',
+            'enabled': True, 'soft_lower': 0.0,
             'soft_upper': round(travel(o), 5)}

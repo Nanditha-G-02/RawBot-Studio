@@ -44,6 +44,7 @@ import {
   registerRobot,
   setSimGripper,
   updateRobot,
+  uploadGripperModel,
   validateRobot,
 } from '../robots/robotsApi';
 import { FilePicker, uploadAndValidate } from '../robots/AddRobotWizard';
@@ -437,6 +438,41 @@ function SimGripperCard({ robot, onChanged }) {
   const [len, setLen] = useState(60);
   const [fingers, setFingers] = useState(2);
   const [busy, setBusy] = useState(false);
+  // 'built-in' (two / three fingers) or 'upload' (your own URDF)
+  const [source, setSource] = useState('built-in');
+  const [model, setModel] = useState(null); // what the uploaded gripper contains
+  const [actuated, setActuated] = useState('');
+  const [closedAt, setClosedAt] = useState('upper');
+  const [mount, setMount] = useState({ x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 }); // mm, degrees
+  const pickModel = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    try {
+      const info = await uploadGripperModel(robot.id, f);
+      setModel(info);
+      setActuated(info.actuated_candidates.length === 1 ? info.actuated_candidates[0] : '');
+      if (info.missing_meshes.length) toast.error(`Missing meshes: ${info.missing_meshes.slice(0, 3).join(', ')}. Upload a ZIP with the meshes.`);
+    } catch (err) {
+      setModel(null);
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addModel = () =>
+    run(
+      {
+        enabled: true,
+        model: true,
+        actuated,
+        closed_at: closedAt,
+        xyz: [mount.x / 1000, mount.y / 1000, mount.z / 1000],
+        rpy: [mount.roll, mount.pitch, mount.yaw].map((d) => (d * Math.PI) / 180),
+      },
+      'Gripper added'
+    );
   const run = async (body, done) => {
     setBusy(true);
     try {
@@ -458,7 +494,9 @@ function SimGripperCard({ robot, onChanged }) {
       {has ? (
         <>
           <div className="mt-2 text-[12px] text-ink-3">
-            {robot.sim_gripper.fingers === 3 ? 'Three fingers' : 'Two fingers'} · opening {Math.round(robot.sim_gripper.opening * 1000)} mm · fingers {Math.round(robot.sim_gripper.finger_length * 1000)} mm, on{' '}
+            {robot.sim_gripper.model
+              ? `Your own gripper model · joint ${robot.sim_gripper.actuated} · travel ${Math.round(robot.sim_gripper.travel * 1000) / (robot.sim_gripper.unit === 'prismatic' ? 1 : 1000)} ${robot.sim_gripper.unit === 'prismatic' ? 'mm' : 'rad'}, on`
+              : `${robot.sim_gripper.fingers === 3 ? 'Three fingers' : 'Two fingers'} · opening ${Math.round(robot.sim_gripper.opening * 1000)} mm · fingers ${Math.round(robot.sim_gripper.finger_length * 1000)} mm, on`}{' '}
             <span className="font-mono text-ink">{robot.sim_gripper.attach_link}</span>. Open and close it with the C key in Planning and Record; the
             opening is recorded as the <span className="font-mono text-ink">gripper</span> joint.
           </div>
@@ -471,6 +509,70 @@ function SimGripperCard({ robot, onChanged }) {
           <div className="mt-2 text-[12px] text-ink-3">
             This model has no gripper. Add one to the simulation so a cube can be picked up and placed. It is not part of the real robot.
           </div>
+          <div className="mt-2">
+            <Segmented
+              size="sm"
+              value={source}
+              onChange={setSource}
+              options={[{ value: 'built-in', label: 'Built-in gripper' }, { value: 'upload', label: 'Upload your own (URDF)' }]}
+              data-field="gripper-source"
+            />
+          </div>
+          {source === 'upload' ? (
+            <div className="mt-2 space-y-2" data-setup-gripper-upload>
+              <div className="text-[12px] text-ink-3">
+                A <span className="font-mono text-ink">.urdf</span>, or a ZIP with the URDF and its meshes. One joint opens and closes it; other moving
+                joints must follow it with a <span className="font-mono text-ink">mimic</span>. The gripper is merged into this robot at its last link.
+              </div>
+              <label className="btn btn-sm inline-block cursor-pointer">
+                {busy && <Spinner />}
+                {model ? 'Choose another file' : 'Choose gripper file'}
+                <input type="file" accept=".urdf,.zip" className="hidden" onChange={pickModel} disabled={busy} data-field="gripper-model-file" />
+              </label>
+              {model && (
+                <div className="space-y-2">
+                  <div className="text-[12px] text-ink-3">
+                    {model.links.length} links, {model.joints.length} joints
+                    {model.root_link ? <> · root <span className="font-mono text-ink">{model.root_link}</span></> : null}
+                  </div>
+                  {model.notes.map((n) => (
+                    <div key={n} className="text-[11.5px] text-signal-warn">{n}</div>
+                  ))}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Field label="Joint that opens it">
+                      <Select
+                        value={actuated}
+                        onChange={setActuated}
+                        options={[{ value: '', label: 'Choose…' }, ...model.actuated_candidates.map((n) => ({ value: n, label: n }))]}
+                        data-field="gripper-joint"
+                      />
+                    </Field>
+                    <Field label="Closed at its">
+                      <Segmented
+                        size="sm"
+                        value={closedAt}
+                        onChange={setClosedAt}
+                        options={[{ value: 'upper', label: 'upper limit' }, { value: 'lower', label: 'lower limit' }]}
+                        data-field="gripper-closed-at"
+                      />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[['x', 'X (mm)'], ['y', 'Y (mm)'], ['z', 'Z (mm)'], ['roll', 'Roll (°)'], ['pitch', 'Pitch (°)'], ['yaw', 'Yaw (°)']].map(([k, label]) => (
+                      <Field key={k} label={label}>
+                        <NumberInput value={mount[k]} onChange={(v) => setMount((m) => ({ ...m, [k]: v === '' ? 0 : v }))} data-field={`gripper-mount-${k}`} />
+                      </Field>
+                    ))}
+                  </div>
+                  <button className="btn" disabled={busy || !actuated} onClick={addModel} data-action="sim-gripper-add-model">
+                    {busy && <Spinner />}
+                    Add this gripper
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="mt-2">
             <Segmented
               size="sm"
@@ -497,6 +599,8 @@ function SimGripperCard({ robot, onChanged }) {
             {busy && <Spinner />}
             Add simulated gripper
           </button>
+          </>
+          )}
         </>
       )}
     </div>

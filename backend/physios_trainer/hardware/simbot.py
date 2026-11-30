@@ -82,6 +82,40 @@ def _item(it):
         out['color'] = str(it['color'])[:16]
     if it.get('name'):
         out['name'] = str(it['name'])[:60]
+    out.update(_item_physics(it))
+    return out
+
+
+SHAPES = {'box': 'box', 'cube': 'box', 'cylinder': 'cylinder', 'sphere': 'sphere'}
+
+
+def _num(v, lo, hi, what):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError('%s must be a number.' % what)
+    if not lo <= f <= hi:
+        raise ValueError('%s must be between %g and %g.' % (what, lo, hi))
+    return f
+
+
+def _item_physics(it):
+    """The optional body of a scene object: shape, height (m), mass (kg), friction and the
+    rigid water fill (0..1, a stand-in for a liquid: its weight is added to the object)."""
+    out = {}
+    if it.get('shape') not in (None, ''):
+        shape = SHAPES.get(str(it['shape']).lower())
+        if shape is None:
+            raise ValueError('Object shape must be cube, cylinder or sphere.')
+        out['shape'] = shape
+    if it.get('height') not in (None, ''):
+        out['height'] = _num(it['height'], 0.01, 0.5, 'Object height (m)')
+    if it.get('mass') not in (None, ''):
+        out['mass'] = _num(it['mass'], 0.005, 3.0, 'Object mass (kg)')
+    if it.get('friction') not in (None, ''):
+        out['friction'] = _num(it['friction'], 0.2, 2.0, 'Object friction')
+    if it.get('fill') not in (None, ''):
+        out['fill'] = _num(it['fill'], 0.0, 1.0, 'Water fill')
     return out
 
 
@@ -466,8 +500,9 @@ class SimRobot:
         return ((u - m[2]) * m[1]) / m[3]
 
     def _phys_items(self):
-        return [{k: it[k] for k in ('id', 'role', 'x', 'y', 'yaw', 'size')}
-                for it in self.scene['items']]
+        keys = ('id', 'role', 'x', 'y', 'yaw', 'size', 'shape', 'height', 'mass', 'friction',
+                'fill')
+        return [{k: it[k] for k in keys if k in it} for it in self.scene['items']]
 
     def _physics_tick(self):
         """Send the joint targets to the physics and take what it produced. Lock held."""
