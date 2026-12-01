@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+* **Host rollout in simulation (Physical Leader + Simulated Follower).** A trained policy can now
+  drive the *simulated* follower: the rollout worker publishes its (safety-filtered) joint targets
+  as a JointState on `/rawbot/policy/joint_states`, the simulated robot gets a new `policy` drive
+  that follows them (and holds when they go stale), and the observation state is read from the
+  simulation. Nothing physical moves. The drive returns to the leader when the rollout ends. The
+  Inference (container) page still needs a real follower. Not yet exercised against a live ROS
+  stack: first run it with the robot's power off.
 * **Training: the v2.1 -> v3.0 dataset converter of LeRobot 0.4 is found and used.** The app looked
   only for `lerobot.scripts.convert_dataset_v21_to_v30` and reported "its converter was not found"
   for LeRobot 0.4.x, which keeps it in `lerobot.datasets.v30`. That converter also reads the dataset

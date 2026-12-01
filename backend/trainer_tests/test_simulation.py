@@ -206,3 +206,30 @@ def test_an_object_carries_its_shape_mass_friction_and_water_to_the_physics():
     for bad in ({'shape': 'cone'}, {'mass': 50}, {'fill': 2}, {'friction': 0}, {'height': 'x'}):
         with pytest.raises(ValueError):
             s.command({'command': 'scene', 'items': [dict(glass, **bad)]})
+
+
+# ---- a policy driving the simulated follower (host rollout in simulation) --------------------
+def test_policy_drive_follows_policy_targets_and_holds_when_stale():
+    from physios_trainer.hardware.simbot import POLICY_TOPIC
+    now = {'age': 0.1, 'vals': [0.3, -0.2]}
+
+    def sampler(topic):
+        if topic == POLICY_TOPIC:
+            return now['age'], ['a', 'b'], now['vals']
+        return None, [], []
+    s = SimRobot('ws://x', sampler=sampler, bridge_factory=lambda u: Pub(), thread=False)
+    s.ensure('demo', True, {'follower': '/f'}, names=['a', 'b'])
+    s.command({'command': 'drive', 'drive': 'policy'})
+    for _ in range(80):
+        s.step(0.05)
+    assert s.pos[0] == pytest.approx(0.3, abs=1e-2) and s.pos[1] == pytest.approx(-0.2, abs=1e-2)
+    now.update(age=5.0, vals=[1.0, 1.0])          # stale targets: hold, do not chase them
+    for _ in range(40):
+        s.step(0.05)
+    assert s.pos[0] == pytest.approx(0.3, abs=1e-2)
+
+
+def test_worker_joint_state_message_shape():
+    from physios_trainer import rollout_worker as w
+    m = w.js_msg(['a', 'b'], [0.1, 0.2])
+    assert m['name'] == ['a', 'b'] and m['position'] == [0.1, 0.2]

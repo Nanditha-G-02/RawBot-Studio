@@ -21,6 +21,7 @@ from physios_trainer.jobqueue import JobQueue, Notifier
 from physios_trainer import rollout as ro
 from physios_trainer.optimizer import Sessions
 from physios_trainer.hardware.manager import Hardware
+from physios_trainer.hardware.simbot import POLICY_TOPIC, SIM_TOPIC
 from physios_trainer.robots.store import RobotStore
 from physios_trainer.runner import foreign_trainings, Runs
 from physios_trainer.util import atomic_write_json, dir_size, now_iso, read_json, version_tuple
@@ -857,12 +858,25 @@ class Service:
         state_topic = joints_cfg.get('follower')
         leader = next((k for k in joints_cfg if k.startswith('leader')), None)
         action_topic = joints_cfg.get(leader) if leader else None
-        if not state_topic:
-            errors.append('No follower joint topic in the robot configuration.')
-        if not action_topic:
-            errors.append('No leader (command) topic in the robot configuration.')
+        # Physical Leader + Simulated Follower: the policy drives the simulated follower (its
+        # targets go to POLICY_TOPIC, its state is read from the simulation), nothing physical
+        hrt0 = self.hardware.active_robot or info.get('robot_type')
+        sim_mode = self.hardware.reg.setup(hrt0)['mode'] == 'leader_sim'
+        if sim_mode:
+            state_topic, action_topic = SIM_TOPIC, POLICY_TOPIC
+            if not self.hardware.sim.running:
+                errors.append('The simulated follower is not running.')
+            sim_names = list(self.hardware.sim.view().get('names') or [])
+            missing = [n for n in action_names if n not in sim_names]
+            if sim_names and missing:
+                errors.append('The simulated robot has no joint for %s.' % ', '.join(missing))
+        else:
+            if not state_topic:
+                errors.append('No follower joint topic in the robot configuration.')
+            if not action_topic:
+                errors.append('No leader (command) topic in the robot configuration.')
         order = (rp.get('joint_order') or {}).get(leader or 'leader')
-        if order and list(order) != action_names:
+        if order and not sim_mode and list(order) != action_names:
             errors.append('Joint order mismatch: the model outputs %s, the robot configuration '
                           'commands %s.' % (', '.join(action_names), ', '.join(order)))
         if info.get('robot_type') and rp.get('robot_type') and \
@@ -911,6 +925,7 @@ class Service:
             'dataset_id': ds_id, 'env': env_name,
             # hybrid control input (the simulated robot) and workspace limits of the robot
             'operator_topic': '/rawbot/sim/joint_states',
+            'action_mode': 'sim' if sim_mode else 'arm',
         }
         try:
             hrt = self.hardware.active_robot or info.get('robot_type')
@@ -961,9 +976,21 @@ class Service:
             raise ApiError('The rollout configuration changed since you reviewed it; review it '
                            'again.', 409)
         env = self.envs.get(prep['config']['env'])
+        cfg = prep['config']
+        sim = cfg.get('action_mode') == 'sim'
+        prev = self.hardware.sim.drive if sim else None
+
+        def give_back(_rid=None):
+            # the simulated follower follows the leader again
+            self.hardware.sim_command(None, {'command': 'drive', 'drive': (
+                'leader' if prev in (None, 'policy') else prev)})
+        if sim:
+            self.hardware.sim_command(None, {'command': 'drive', 'drive': 'policy'})
         try:
-            return self.rollouts.start(prep['config'], env, token)
+            return self.rollouts.start(cfg, env, token, on_end=give_back if sim else None)
         except (RuntimeError, ValueError) as e:
+            if sim:
+                give_back()
             raise ApiError(str(e), 409)
 
 

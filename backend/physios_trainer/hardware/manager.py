@@ -40,7 +40,7 @@ from physios_trainer.hardware import robotcaps
 from physios_trainer.hardware.registry import MODES, ROLES, Registry, motor_spec
 from physios_trainer.hardware.relay import StateRelay
 from physios_trainer.hardware import simbot as simbot_mod
-from physios_trainer.hardware.simbot import SIM_TOPIC, SimRobot
+from physios_trainer.hardware.simbot import POLICY_TOPIC, SIM_TOPIC, SimRobot
 from physios_trainer.util import atomic_write_json, now_iso, read_json
 
 HERE = Path(__file__).resolve().parent
@@ -735,6 +735,7 @@ class Hardware:
             topics[t] = ('trajectory_msgs/msg/JointTrajectory' if role == 'leader' else
                          'sensor_msgs/msg/JointState')
         cams = setup.get('cameras') or {}
+        topics[POLICY_TOPIC] = 'sensor_msgs/msg/JointState'   # a policy driving the simulation
         self.ros.watch(topics if setup['mode'] != 'simulation' else {},
                        publishers_of=[setup['topics'].get('follower')] + list(cams.values()),
                        frames=list(cams.values()) if self.sim.running else ())
@@ -753,7 +754,7 @@ class Hardware:
                 'probe': _probe_view(pr), 'holders': p['holders']})
         relay_on = self._update_relay(robot_type, setup, arms)
         extra = {'active_rollout': bool(self.rollouts and self.rollouts.active()),
-                 'follower_relay': relay_on,
+                 'follower_relay': relay_on, 'sim_follower': bool(self.sim.running),
                  'jog_active': bool(self.jog and self.jog['proc'].poll() is None),
                  'calibration_active': bool(self.calib and self.calib['proc'].poll() is None),
                  'action_source_supported': self.action_source_supported.get(robot_type),

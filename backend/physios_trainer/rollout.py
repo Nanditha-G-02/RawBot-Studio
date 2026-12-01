@@ -36,7 +36,7 @@ def token_for(cfg):
                                     'rename_map', 'limits', 'speed_factor', 'max_duration_s',
                                     'device', 'rosbridge_url',
                                     'allow_unverified_publishers', 'kinematics',
-                                    'operator_topic')}
+                                    'operator_topic', 'action_mode')}
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:24]
 
 
@@ -153,7 +153,7 @@ class Rollouts:
         return rec
 
     # ---- lifecycle --------------------------------------------------------------
-    def start(self, cfg, env, token):
+    def start(self, cfg, env, token, on_end=None):
         with self.lock:
             busy = self.active()
             if busy:
@@ -182,10 +182,10 @@ class Rollouts:
             self.procs[rid] = p
             r['pid'] = p.pid
             self._save(r)
-            threading.Thread(target=self._reap, args=(rid, p), daemon=True).start()
+            threading.Thread(target=self._reap, args=(rid, p, on_end), daemon=True).start()
             return r
 
-    def _reap(self, rid, p):
+    def _reap(self, rid, p, on_end=None):
         code = p.wait()
         with self.lock:
             r = read_json(self._path(rid) / 'rollout.json')
@@ -202,6 +202,11 @@ class Rollouts:
             self._save(r)
             self.procs.pop(rid, None)
         self.log('rollout %s ended: %s' % (rid, r['end_reason'] or r['status']))
+        if on_end:
+            try:
+                on_end(rid)
+            except Exception as e:  # noqa: BLE001 - a failed clean-up must not hide the result
+                self.log('rollout %s: clean-up failed: %s' % (rid, e))
 
     def _control(self, rid, **kw):
         path = self._path(rid) / 'control.json'

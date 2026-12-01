@@ -12,6 +12,8 @@ It has the joints of the robot configuration and follows a target at a limited j
     follower - the physical follower's measured joints: physical-to-simulation mirror
     script   - a list of waypoints, played in order (optionally looping)
     replay   - a recorded trajectory (timestamps + joint rows), played back in time
+    policy   - a trained policy (host rollout in simulation): the rollout worker's joint
+               targets on POLICY_TOPIC. The worker applies every safety filter first.
 
 What the joints then do is the simulation backend's (physics.py): 'kinematic' (built in) reaches
 the target at a limited speed; 'mujoco' sends the target to MuJoCo position actuators and
@@ -46,6 +48,9 @@ LEADER_STATE_TOPIC = '/rawbot/leader/joint_states'
 # color, p: [x, y, z], q: [w, x, y, z]}]} in the robot base frame (metres)
 OBJECTS_TOPIC = '/rawbot/sim/objects'
 OBJECTS_KINEMATIC_HZ = 5.0
+# the joint targets of a policy rolled out in simulation (JointState, from rollout_worker.py)
+POLICY_TOPIC = '/rawbot/policy/joint_states'
+POLICY_STALE_S = 1.0     # older policy targets: the simulated follower holds
 LEADER_STALE_S = 0.5    # older leader readings: the simulated follower holds
 RATE_HZ = 30.0
 HOLD_S = 0.3            # a keyboard / gamepad velocity expires after this
@@ -53,7 +58,7 @@ DEFAULT_SPEED = 1.5     # joint units per second (rad/s for the SO-101 bridge)
 SO101_JOINTS = ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll',
                 'gripper']
 GRIPPER_NAME = re.compile(r'grip|finger|jaw|claw|pinch', re.I)
-DRIVES = ('manual', 'leader', 'follower', 'script', 'replay')
+DRIVES = ('manual', 'leader', 'follower', 'script', 'replay', 'policy')
 
 
 def _now():
@@ -564,6 +569,12 @@ class SimRobot:
                     for i, nme in enumerate(self.names):
                         if nme in names:
                             self.target[i] = self._clamp(i, float(vals[names.index(nme)]))
+            elif self.drive == 'policy':
+                age, names, vals = self.sampler(POLICY_TOPIC)
+                if age is not None and age < POLICY_STALE_S:
+                    for i, nme in enumerate(self.names):
+                        if nme in names:
+                            self.target[i] = self._clamp(i, float(vals[names.index(nme)]))
             elif self.drive == 'script' and self.script:
                 s = self.script
                 if not s['done']:
@@ -597,7 +608,7 @@ class SimRobot:
                                    for i in range(n)]
             # the leader, the mirror and replays follow closely; everything else at the
             # joint speed
-            fast = self.drive in ('leader', 'follower', 'replay')
+            fast = self.drive in ('leader', 'follower', 'replay', 'policy')
             lim = (self.speed * (4.0 if fast else 1.0)) * dt
             nxt = []
             for i in range(n):

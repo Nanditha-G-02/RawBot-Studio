@@ -374,6 +374,13 @@ def traj_msg(names, positions):
                         'time_from_start': {'sec': 0, 'nanosec': 0}}]}
 
 
+def js_msg(names, positions):
+    """sensor_msgs/JointState: the joint targets for the simulated follower."""
+    return {'header': {'stamp': {'sec': 0, 'nanosec': 0}, 'frame_id': ''},
+            'name': list(names), 'position': [float(p) for p in positions],
+            'velocity': [], 'effort': []}
+
+
 def run(cfg_path):
     import numpy as np
     import torch
@@ -425,9 +432,18 @@ def run(cfg_path):
         return 2
     push(phase='connecting')
     br = Bridge(cfg['rosbridge_url'])
+    sim_mode = cfg.get('action_mode') == 'sim'     # commands go to the simulated follower
+    if sim_mode:
+        status['warnings'].append('Simulation: the policy drives the simulated follower; no '
+                                  'physical arm is commanded.')
+        make_msg, msg_type = js_msg, 'sensor_msgs/msg/JointState'
+    else:
+        make_msg, msg_type = traj_msg, 'trajectory_msgs/msg/JointTrajectory'
     # ---- refuse to command if something else publishes on the leader topic
     others = []
     try:
+        if sim_mode:
+            raise StopIteration
         typ = br.call('/rosapi/topic_type', {'topic': cfg['action_topic']}).get('type')
         if typ and typ != 'trajectory_msgs/msg/JointTrajectory':
             push(phase='failed', error='%s has type %s; only JointTrajectory is supported.' % (
@@ -437,6 +453,8 @@ def run(cfg_path):
             'publishers') or []
         others = [p for p in pubs if 'rosbridge' not in p]
         status['other_publishers'] = others
+    except StopIteration:
+        pass
     except (TimeoutError, RuntimeError) as e:
         status['warnings'].append('Could not ask rosapi who publishes on %s (%s).' % (
             cfg['action_topic'], e))
@@ -452,7 +470,7 @@ def run(cfg_path):
     for topic in cams.values():
         br.subscribe(topic, 'sensor_msgs/msg/CompressedImage')
     br.subscribe(cfg['state_topic'], 'sensor_msgs/msg/JointState')
-    br.advertise(cfg['action_topic'], 'trajectory_msgs/msg/JointTrajectory')
+    br.advertise(cfg['action_topic'], msg_type)
     # hybrid control: while the operator has taken over, the simulated leader's joints replace
     # the policy output - through the same safety filter, by this one command owner
     op_topic = cfg.get('operator_topic')
@@ -490,7 +508,7 @@ def run(cfg_path):
     def hold(reason):
         nonlocal held
         if last_state is not None and not held:
-            br.publish(cfg['action_topic'], traj_msg(names, last_state))
+            br.publish(cfg['action_topic'], make_msg(names, last_state))
             held = True
             print('[rollout] HOLD at measured position (%s)' % reason, flush=True)
 
@@ -666,7 +684,7 @@ def run(cfg_path):
                 time.sleep(max(0.0, period - (now() - tick)))
                 continue
             held = False
-            br.publish(cfg['action_topic'], traj_msg(names, safe))
+            br.publish(cfg['action_topic'], make_msg(names, safe))
             prev_cmd = safe
             status['step'] += 1
             rate.append(now())

@@ -114,7 +114,13 @@ def compute(mode, arms, extra=None):
             r = why_arm(F, 'follower')
             put('follower_control', False, r)
             put('inference', False, r)
-            put('policy_rollout', False, r)
+            if mode == 'leader_sim':
+                # the trained policy drives the simulated follower (rollout_worker, action_mode
+                # 'sim'): nothing physical moves
+                put('policy_rollout', extra.get('sim_follower'),
+                    'Start the simulated follower first (Planning or Record -> Simulation).')
+            else:
+                put('policy_rollout', False, r)
         else:
             r = None if fr else why_ros(F, 'follower', 'Direct control')
             if not r and not extra.get('command_topic'):

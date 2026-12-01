@@ -879,3 +879,15 @@ def test_hybrid_arbiter_logs_interventions():
     msg = {'name': ['b', 'a'], 'position': [2.0, 1.0]}
     assert operator_values(msg, ['a', 'b']) == [1.0, 2.0]
     assert operator_values(msg, ['a', 'c']) is None
+
+
+def test_leader_sim_offers_policy_rollout_only_with_the_simulated_follower():
+    from physios_trainer.hardware import capabilities as cap
+    arms = {'leader': {'state': 'connected', 'source': 'serial'}, 'follower': {'state': 'off'}}
+    off = cap.compute('leader_sim', arms, {'sim_follower': False})
+    on = cap.compute('leader_sim', arms, {'sim_follower': True})
+    assert not off['policy_rollout']['available'] and off['policy_rollout']['reason']
+    assert on['policy_rollout']['available']
+    assert not on['inference']['available']          # the container page needs a real follower
+    real = cap.compute('leader_only', arms, {'sim_follower': True})
+    assert not real['policy_rollout']['available']
